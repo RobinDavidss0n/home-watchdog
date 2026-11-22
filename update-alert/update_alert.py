@@ -41,6 +41,11 @@ MAX_LINES = 5
 FAILED_DAYS_BEFORE_TELLING = 3
 NO_LOGIN_WORDS = ("unauthenticated", "without authentication", "authentication bypass", "without logging in")
 
+# The phone's Android channel: a report to know about, so sound but no pop-up. "default", not
+# "low": the watch only gets notifications that make a sound. The companion app creates the
+# channel with this importance on first use, and nothing sent later can change it.
+ANDROID_CHANNEL_DATA = {"channel": "Info", "importance": "default"}
+
 
 def fetch(url: str) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": "update-alert/1.0"})  # NVD's Cloudflare refuses some
@@ -281,7 +286,7 @@ def notify(message: str) -> None:
 
     request = urllib.request.Request(
         f"{base}/api/services/notify/{service}",
-        data=json.dumps({"title": "Proxmox update", "message": message}).encode(),
+        data=json.dumps({"title": "Proxmox update", "message": message, "data": ANDROID_CHANNEL_DATA}).encode(),
         headers={"Authorization": f"Bearer {env['HA_TOKEN']}", "Content-Type": "application/json"},
     )
     urllib.request.urlopen(request, timeout=30).close()
