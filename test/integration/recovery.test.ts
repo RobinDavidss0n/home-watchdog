@@ -9,6 +9,8 @@ import { AddressInfo } from "node:net";
 import { describe, test } from "node:test";
 
 const HEALTHY_TEXT = "I'm healthy :)";
+// The phone's Android channel every watchdog message should name
+const REMINDERS_CHANNEL = { channel: "Reminders", importance: "high", priority: "high", ttl: 0 };
 
 type Fake = {
   healthy: boolean;
@@ -19,6 +21,7 @@ type Fake = {
   resetWorks: boolean;
   calls: string[];
   notifications: string[];
+  notificationData: unknown[];
 };
 
 const startFake = async (overrides: Partial<Fake>) => {
@@ -32,6 +35,7 @@ const startFake = async (overrides: Partial<Fake>) => {
     resetWorks: true,
     calls: [],
     notifications: [],
+    notificationData: [],
     ...overrides
   };
 
@@ -73,7 +77,9 @@ const startFake = async (overrides: Partial<Fake>) => {
       let body = "";
       req.on("data", chunk => body += chunk);
       req.on("end", () => {
-        fake.notifications.push(JSON.parse(body).message);
+        const { message, data } = JSON.parse(body);
+        fake.notifications.push(message);
+        fake.notificationData.push(data);
         json(200, []);
       });
 
@@ -149,6 +155,7 @@ describe("recovery", { concurrency: 3 }, () => {
 
     assert.deepEqual(fake.calls, ["reboot"]);
     assert.deepEqual(fake.notifications, ["HA Watchdog: Home Assistant was restarted (reboot) and has recovered successfully :)"]);
+    assert.deepEqual(fake.notificationData, [REMINDERS_CHANNEL]);
   });
 
   test("a reboot that doesn't help is followed by a reset", async () => {
@@ -196,6 +203,7 @@ describe("recovery", { concurrency: 3 }, () => {
 
     assert.deepEqual(fake.calls, ["reboot", "reset"]);
     assert.deepEqual(fake.notifications, ["HA Watchdog: Home Assistant is unhealthy and could not be restarted :("]);
+    assert.deepEqual(fake.notificationData, [REMINDERS_CHANNEL]);
   });
 
   test("a slow boot after a reboot is not power-cut", async () => {
@@ -231,5 +239,6 @@ describe("recovery", { concurrency: 3 }, () => {
       "HA Watchdog: Home Assistant is unhealthy and could not be restarted :(",
       "HA Watchdog: Home Assistant is healthy again without a restart :)"
     ]);
+    assert.deepEqual(fake.notificationData, [REMINDERS_CHANNEL, REMINDERS_CHANNEL]);
   });
 });

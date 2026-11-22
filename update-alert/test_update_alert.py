@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from update_alert import (DSA_URL, KEV_URL, MAX_LINES, PSA_URL, advisory_is_open, check, find_problems,
-                          format_message, is_new_release, latest_proxmox_advisories, load_state, main,
+                          format_message, is_new_release, latest_proxmox_advisories, load_state, main, notify,
                           parse_debian_advisories, parse_proxmox_advisories, parse_report,
                           pending_debian_advisories, read_env, save_state, to_tell, wanted_scores,
                           why_serious)
@@ -207,6 +207,28 @@ class EnvTests(unittest.TestCase):
         env = read_env('# a comment\nHA_TOKEN="abc=def"\nPROXMOX_TOKEN=\'x\'\n\nPLAIN=y\n')
 
         self.assertEqual(env, {"HA_TOKEN": "abc=def", "PROXMOX_TOKEN": "x", "PLAIN": "y"})
+
+
+class NotifyTests(unittest.TestCase):
+    """notify() with the watchdog's .env in a temporary folder and nothing sent."""
+
+    def test_a_notice_goes_to_the_phone_on_the_info_channel(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env_file = Path(folder) / ".env"
+            env_file.write_text("HA_TOKEN=secret\nHA_BASE_URL=http://127.0.0.1:1\n")
+
+            with patch("update_alert.ENV_FILE", env_file), patch("urllib.request.urlopen") as urlopen:
+                notify("openssl: CVE-2026-1111 is actively exploited (DSA-6600-1)")
+
+        request = urlopen.call_args.args[0]
+
+        self.assertEqual(request.full_url, "http://127.0.0.1:1/api/services/notify/mobile_app_robins_oneplus_13")
+        self.assertEqual(request.get_header("Authorization"), "Bearer secret")
+        self.assertEqual(json.loads(request.data), {
+            "title": "Proxmox update",
+            "message": "openssl: CVE-2026-1111 is actively exploited (DSA-6600-1)",
+            "data": {"channel": "Info", "importance": "default"},
+        })
 
 
 class TellTests(unittest.TestCase):
