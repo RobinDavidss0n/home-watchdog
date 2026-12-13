@@ -1,0 +1,9 @@
+#!/bin/sh
+# The spells command of the running container, for the machine it runs on. Link it into ~/.local/bin:
+#   internet-watch spells [--csv] [--since YYYY-MM-DD]
+if [ "$1" != spells ]; then
+    echo "usage: internet-watch spells [--csv] [--since YYYY-MM-DD]" >&2
+    exit 2
+fi
+shift
+exec docker exec internet-watch internet-watch spells /config/config.toml "$@"
