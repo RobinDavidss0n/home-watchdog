@@ -1,0 +1,27 @@
+# Run from this folder: docker compose up -d --build
+# Files it needs in ~/.config/internet-watch (folder 0700, files 0600):
+# config.toml (see config.example.toml), snmp-password and mqtt-password.
+name: internet-watch
+
+services:
+  internet-watch:
+    build:
+      context: .
+      target: production
+    image: internet-watch:local
+    container_name: internet-watch
+    restart: always
+    # The owner of the mounted folders.
+    user: "1000:1000"
+    volumes:
+      - ${HOME}/.config/internet-watch:/config:ro
+      # minutes.sqlite, kept for good, and detail/, which long-term empties.
+      # Make the folder first: Docker would make it root's.
+      - ${HOME}/internet-watch:/data
+    mem_limit: 192m
+    logging:
+      options:
+        max-size: 10m
+        max-file: "3"
+    tmpfs:
+      - /tmp

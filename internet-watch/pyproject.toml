@@ -1,0 +1,31 @@
+[project]
+name = "internet-watch"
+version = "0.1.0"
+description = "Measures an internet line's packet loss and traffic, and keeps the spells when it is limited or down"
+requires-python = ">=3.14"
+# cryptography is what pysnmp encrypts SNMP v3 with; it doesn't ask for it itself.
+dependencies = ["cryptography==51.0.1", "paho-mqtt==2.1.0", "pysnmp==7.1.36", "tzdata==2026.6"]
+
+[project.optional-dependencies]
+dev = ["jinja2==3.1.6", "pytest==9.2.0", "pytest-xdist==3.9.0", "ruff==0.17.7"]
+
+[project.scripts]
+internet-watch = "internet_watch.__main__:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+internet_watch = ["long-term.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
