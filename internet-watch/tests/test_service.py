@@ -74,6 +74,19 @@ def test_ticks_missed_while_busy_are_skipped():
     assert seconds_after(NOON, [first or NOON, next(given, NOON), next(given, NOON)]) == [5, 20, 25]
 
 
+def test_the_clock_set_back_during_a_sleep_isnt_waited_out():
+    clock = Clock(NOON + timedelta(seconds=2))
+    hours_back = [0, 1]  # in the first sleep and the second
+
+    def sleep(seconds: float) -> bool:
+        stopping = clock.sleep(seconds)
+        clock.time -= timedelta(hours=hours_back.pop(0) if hours_back else 0)
+        return stopping
+
+    moments = [moment for moment, _ in zip(ticks(clock.now, sleep), range(3), strict=False)]
+    assert seconds_after(NOON - timedelta(hours=1), moments) == [3605, 15, 20]
+
+
 def test_ticks_end_when_the_sleep_says_so():
     clock = Clock(NOON + timedelta(seconds=1))
     clock.sleeps = 3
@@ -122,15 +135,20 @@ password_file = "{tmp_path}/mqtt-password"
     return path
 
 
+def started(code: list[str], config: Path, output) -> subprocess.Popen:
+    """The service in a process of its own, Python running `code`."""
+    source = Path(__file__).parent.parent / "src"
+    return subprocess.Popen(
+        [sys.executable, *code, "run", str(config), "--log-level", "DEBUG"],
+        env={**os.environ, "PYTHONPATH": str(source)}, stdout=output, stderr=output,
+    )  # fmt: skip
+
+
 @pytest.mark.skipif(not may_ping(), reason="this system lets only root ping")
 def test_the_service_measures_stores_publishes_and_stops(config, broker, tmp_path):
     log = tmp_path / "log"
-    source = Path(__file__).parent.parent / "src"
     with log.open("w") as output:
-        service = subprocess.Popen(
-            [sys.executable, "-m", "internet_watch", "run", str(config), "--log-level", "DEBUG"],
-            env={**os.environ, "PYTHONPATH": str(source)}, stdout=output, stderr=output,
-        )  # fmt: skip
+        service = started(["-m", "internet_watch"], config, output)
     try:
 
         def download() -> float | str | None:
@@ -162,3 +180,36 @@ def test_the_service_measures_stores_publishes_and_stops(config, broker, tmp_pat
     assert len(stored_minutes(tmp_path / "data")) <= 1
     for password in (PASSWORD, MQTT_PASSWORD):
         assert password not in log.read_text()
+
+
+PINGS_THAT_BREAK = """
+import socket, sys
+from internet_watch import service
+from internet_watch.__main__ import main
+
+class Breaks(socket.socket):
+    def sendto(self, *_):
+        raise ValueError("an error nobody foresaw")
+
+def open_socket():
+    sock = Breaks(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setblocking(False)
+    return sock
+
+service.open_socket = open_socket
+sys.exit(main())
+"""
+
+
+def test_the_service_ends_with_an_error_when_the_pinging_stopped_so_docker_starts_it_anew(config, broker, tmp_path):
+    log = tmp_path / "log"
+    with log.open("w") as output:
+        service = started(["-c", PINGS_THAT_BREAK], config, output)
+    try:
+        assert until(lambda: service.poll() is not None, seconds=30)
+    finally:
+        service.kill()
+        service.wait(5)
+    assert service.returncode == 1, log.read_text()
+    assert "an error nobody foresaw" in log.read_text()
+    assert broker.connections[-1].latest["internet-watch/status"] == "offline"

@@ -167,3 +167,24 @@ def test_a_router_without_one_of_the_figures_gives_none(missing, router, snmp):
     assert router.read() is None
     snmp.missing = set()
     assert router.read() == RIGHT
+
+
+def test_a_router_that_answers_with_an_error_gives_none_and_the_error_is_logged_once(router, snmp, caplog):
+    assert router.read() == RIGHT
+    snmp.refuses = True
+    assert [router.read() for _ in range(3)] == [None] * 3
+    assert "genErr" in only(warnings(caplog))
+    snmp.refuses = False
+    assert router.read() == RIGHT
+
+
+@pytest.mark.parametrize(
+    "unusable", [{"password": "short"}, {"username": "u" * 33}], ids=["a too short password", "a too long name"]
+)
+def test_a_login_snmp_doesnt_allow_gives_none_and_is_logged_once(unusable, relay, caplog):
+    caplog.set_level(logging.DEBUG)
+    router = Router(settings(relay.port, **unusable))
+    assert [router.read() for _ in range(3)] == [None] * 3
+    assert len(warnings(caplog)) == 1
+    if "password" in unusable:
+        assert unusable["password"] not in caplog.text

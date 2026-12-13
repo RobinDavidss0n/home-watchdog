@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import errno
+import logging
+import socket
 import struct
 import time
 
@@ -176,6 +178,55 @@ def test_pings_the_system_wouldnt_send_are_lost_and_pinging_goes_on(pinger, net)
     }
 
 
+def test_pings_the_system_wont_send_are_logged_once_per_target_and_once_when_they_go_out_again(pinger, net, caplog):
+    caplog.set_level(logging.INFO)
+    run(pinger, net, 1)
+    for error in (OSError(errno.ENETUNREACH, "Network is unreachable"), OSError(errno.EPERM, "Not permitted")):
+        net.send_error = error
+        run(pinger, net, 2)
+    net.send_error = None
+    run(pinger, net, 2)
+    for name in ADDRESSES:
+        told = [record.levelname for record in caplog.records if name in record.getMessage()]
+        assert told == ["ERROR", "INFO"]
+    assert "Network is unreachable" in caplog.text
+
+
+def test_after_an_error_nobody_foresaw_the_results_say_the_pinging_has_stopped(net):
+    """Not that every ping was lost, or none was sent: the service would go on measuring nothing."""
+
+    def broken(_packet, _address):
+        raise ValueError("an error nobody foresaw")
+
+    net.sendto = broken
+    ours, other = socket.socketpair()
+    net.fileno, net.close = ours.fileno, ours.close
+    pinger = Pinger(ADDRESSES, net)
+    pinger.start()
+    ended = []
+
+    def has_ended() -> bool:
+        try:
+            pinger.results(0)
+        except RuntimeError as err:
+            ended.append(err)
+        return bool(ended)
+
+    assert until(has_ended)
+    assert str(ended[0].__cause__) == "an error nobody foresaw"
+    pinger.stop()
+    other.close()
+
+
+def test_a_system_that_doesnt_let_this_user_ping_is_told_with_the_setting_that_does(monkeypatch):
+    def refused(*_):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(socket, "socket", refused)
+    with pytest.raises(PermissionError, match=r"net\.ipv4\.ping_group_range"):
+        open_socket()
+
+
 def test_an_error_while_receiving_doesnt_stop_it(pinger, net):
     run(pinger, net, 1)
     net.receive_error = OSError(errno.EHOSTUNREACH, "No route to host")
@@ -220,8 +271,6 @@ def test_packets_are_whole_and_differ(pinger, net):
 
 
 def may_ping() -> bool:
-    import socket
-
     try:
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP).close()
     except PermissionError:

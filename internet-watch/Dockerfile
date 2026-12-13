@@ -10,7 +10,7 @@ RUN pip install --no-cache-dir .
 FROM base AS test
 RUN pip install --no-cache-dir ".[dev]"
 COPY tests ./tests
-COPY config.example.toml ./
+COPY config.example.toml internet-watch ./
 RUN python -m pytest -q tests
 
 # Target: production. Pings go out on an ICMP datagram socket, which Docker

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 
+import paho.mqtt.client as paho
 import pytest
 from broker import Broker, until
 from feed import only
@@ -105,6 +107,51 @@ def test_a_stop_says_offline_before_it_leaves(broker, link):
     assert until(lambda: connection.said_goodbye)
     assert connection.messages[-1].topic == STATUS
     assert (connection.messages[-1].payload, connection.messages[-1].retain) == ("offline", True)
+
+
+def test_a_stop_goes_on_when_the_connection_is_lost_just_then(broker, link, monkeypatch):
+    """The broker, which nobody told goodbye, sends the last will."""
+    link.start()
+    assert online(broker)
+    really_publish = paho.Client.publish
+
+    def lost_first(client, *message, **options):
+        broker.drop()
+        assert until(lambda: not client.is_connected())
+        return really_publish(client, *message, **options)
+
+    monkeypatch.setattr(paho.Client, "publish", lost_first)
+    began = time.monotonic()
+    link.stop()
+    assert time.monotonic() - began < 5
+    assert not only(broker.connections).said_goodbye
+
+
+def logged(caplog, level: int) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno == level and r.name.startswith("internet")]
+
+
+def test_a_lost_connection_is_logged_once_and_once_when_it_is_back(broker, link, caplog):
+    caplog.set_level(logging.INFO, logger="internet_watch")
+    link.start()
+    assert online(broker)
+    broker.drop()
+    assert until(lambda: "connected to the MQTT broker again" in logged(caplog, logging.INFO))
+    assert "lost the connection" in only(logged(caplog, logging.ERROR))
+
+
+def test_a_broker_that_refuses_is_logged_once_however_often_it_is_tried_and_once_when_it_accepts(caplog):
+    caplog.set_level(logging.INFO, logger="internet_watch")
+    with Broker(refuse=True) as broker:
+        link = MqttLink(settings(broker.port), STATUS)
+        link.start()
+        assert until(lambda: len(broker.connections) == 3)
+        assert "refused" in only(logged(caplog, logging.ERROR))
+        broker.refuse = False
+        assert online(broker, connections=4)
+        assert until(lambda: "connected to the MQTT broker again" in logged(caplog, logging.INFO))
+        link.stop()
+    assert len(logged(caplog, logging.ERROR)) == 1
 
 
 def test_a_refused_login_is_logged_without_the_password(caplog):

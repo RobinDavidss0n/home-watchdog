@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import csv
+import sqlite3
 import tomllib
+from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatch
 from importlib.resources import files
@@ -125,6 +128,17 @@ def test_without_a_running_spell_there_is_none_to_give_back(folder):
     store.add_minute(a_minute(at("13:00")))
     assert (store.spells(), store.running_spell()) == ([OUTAGE], None)
     store.close()
+
+
+def test_a_minute_stored_again_replaces_itself(folder):
+    """The service restarted within it."""
+    store = Store(folder)
+    store.add_minute(a_minute(NOON, lost=12))
+    store.add_minute(a_minute(NOON, lost=30))
+    store.close()
+    assert [(m["time"], m["internet_1_lost"]) for m in table(folder, "select * from minutes")] == [
+        ("2027-03-14T12:00:00Z", 30)
+    ]
 
 
 # --- The day files --------------------------------------------------------------------
@@ -270,6 +284,68 @@ def test_what_a_broken_database_left_beside_it_doesnt_reach_the_new_one(folder):
         store.close()
     aside = folder / "minutes-broken-20270314T120000Z.sqlite"
     assert aside.read_bytes() == b"this is not a database\n" * 400
+
+
+def test_a_database_found_broken_while_the_service_runs_is_put_aside_and_the_minutes_go_into_a_new_one(folder):
+    store = Store(folder, now=lambda: NOON)
+    store.save_spell(OUTAGE)
+    store.add_minute(a_minute(at("11:58")))
+    broken_by_text(folder / "minutes.sqlite")
+    for clock in ("11:59", "12:00", "12:01"):
+        store.add_minute(a_minute(at(clock)))
+    store.save_spell(LIMITED)
+
+    assert store.spells() == [LIMITED, OUTAGE]
+    assert list(stored_minutes(folder)) == ["11:59", "12:00", "12:01"]
+    assert LIMITED in read_spells(folder)
+    assert (folder / "minutes-broken-20270314T120000Z.sqlite").read_bytes() == b"this is not a database\n" * 400
+    assert len(list(folder.glob("minutes-broken-*"))) == 1
+    store.close()
+
+
+# --- A database out of reach ----------------------------------------------------------------
+
+
+def test_a_database_out_of_reach_at_the_start_joins_in_once_it_is_there(folder, tmp_path):
+    """The disk was mounted late. The spell that ran when the service stopped was taken up by nobody,
+    so it ended at its last bad minute."""
+    before = Store(folder)
+    before.save_spell(LIMITED)
+    before.save_spell(OUTAGE)
+    before.add_minute(a_minute(NOON))
+    before.close()
+    folder.rename(tmp_path / "away")
+    folder.write_text("a file, so no folder can be made here")
+
+    store = Store(folder)
+    new = replace(LIMITED, start=at("14:00"), end=at("14:01"))
+    store.add_minute(a_minute(at("14:00")))
+    store.save_spell(new)
+    assert (store.running_spell()[0], store.spells()) == (new, [new])
+
+    folder.unlink()
+    (tmp_path / "away").rename(folder)
+    store.add_minute(a_minute(at("14:01")))
+    expected = [replace(LIMITED, running=False), OUTAGE, new]
+    assert store.spells() == expected
+    assert read_spells(folder) == expected
+    assert list(stored_minutes(folder)) == ["12:00", "14:00", "14:01"]
+    store.close()
+
+
+def test_a_database_someone_else_has_locked_is_written_once_it_is_free(folder):
+    store = Store(folder)
+    store.save_spell(LIMITED)
+    with closing(sqlite3.connect(folder / "minutes.sqlite", isolation_level=None)) as other:
+        other.execute("begin exclusive")
+        store.add_minute(a_minute(NOON))
+        store.add_minute(a_minute(at("12:01")))  # opens it anew, to find it still locked
+        other.execute("rollback")
+    store.add_minute(a_minute(at("12:02")))
+    assert list(stored_minutes(folder)) == ["12:00", "12:01", "12:02"]
+    assert read_spells(folder) == [LIMITED]
+    assert list(folder.glob("minutes-broken-*")) == []
+    store.close()
 
 
 # --- A full disk -----------------------------------------------------------------------------

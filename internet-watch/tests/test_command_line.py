@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import re
+import subprocess
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from conftest import EXAMPLE
@@ -160,3 +163,42 @@ def test_a_wrong_command_line_ends_with_2_and_the_usage(line, capsys):
         main(line)
     assert ended.value.code == 2
     assert "usage" in capsys.readouterr().err
+
+
+# --- The script on the host --------------------------------------------------------------
+
+
+@pytest.fixture
+def script(tmp_path):
+    """Runs the script with a docker that prints what it was asked, an argument per line, and
+    ends with 3."""
+    docker = tmp_path / "bin" / "docker"
+    docker.parent.mkdir()
+    docker.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 3\n')
+    docker.chmod(0o755)
+
+    def run(*arguments: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [Path(__file__).parent.parent / "internet-watch", *arguments],
+            env={**os.environ, "PATH": f"{docker.parent}:{os.environ['PATH']}"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    return run
+
+
+def test_the_script_runs_spells_in_the_container_with_the_arguments_as_they_are(script):
+    ran = script("spells", "--csv", "--since", "a day")
+    assert ran.stdout.splitlines() == [
+        "exec", "internet-watch", "internet-watch", "spells", "/config/config.toml", "--csv", "--since", "a day",
+    ]  # fmt: skip
+    assert ran.returncode == 3  # docker's own
+
+
+@pytest.mark.parametrize("arguments", [[], ["run"], ["--csv"]], ids=["nothing", "run", "an option first"])
+def test_the_script_gives_its_usage_for_anything_else(arguments, script):
+    ran = script(*arguments)
+    assert (ran.returncode, ran.stdout) == (2, "")
+    assert ran.stderr.startswith("usage: internet-watch spells")

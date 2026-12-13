@@ -15,6 +15,7 @@ from pysnmp.carrier.asyncio.dgram import udp
 from pysnmp.entity import config, engine
 from pysnmp.entity.rfc3413 import cmdrsp, context
 from pysnmp.proto import rfc1902, rfc1905
+from pysnmp.smi.error import GenError
 from pysnmp.smi.instrum import AbstractMibInstrumController
 
 USER = "example"
@@ -55,6 +56,8 @@ class _Mib(AbstractMibInstrumController):
         self.router = router
 
     def read_variables(self, *asked, **_context):
+        if self.router.refuses:
+            raise GenError
         rows = self.router.rows()
         return [(name, rows.get(tuple(name), rfc1905.noSuchInstance)) for name, _ in asked]
 
@@ -70,11 +73,13 @@ class _Mib(AbstractMibInstrumController):
 
 class SnmpRouter:
     """`ports` may be changed while it runs. `missing` are columns, by the end of their
-    oid, it doesn't have: (31, 1, 1, 1, 6)."""
+    oid, it doesn't have: (31, 1, 1, 1, 6). `refuses` makes it answer a question for
+    figures with an error (genErr)."""
 
     def __init__(self, ports: dict[int, Port], boots: int = 1) -> None:
         self.ports = ports
         self.missing: set[tuple[int, ...]] = set()
+        self.refuses = False
         self.boots = boots
         self.port = 0
         self._ready = threading.Event()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -98,6 +99,8 @@ def test_the_passwords_are_in_no_text_made_of_the_settings(write):
         ('["192.0.2.101", "192.0.2.102"]', '["192.0.2.101", "192.0.2.101"]', "targets.internet"),
         ('["192.0.2.101", "192.0.2.102"]', '["192.0.2.101", "192.0.2.102", "192.0.2.103"]', "targets.internet"),
         ('["192.0.2.101", "192.0.2.102"]', '["192.0.2.101", "2001:db8::1"]', "targets.internet"),
+        ('["192.0.2.101", "192.0.2.102"]', "5", "targets.internet"),
+        ('["192.0.2.101", "192.0.2.102"]', '["192.0.2.1", "192.0.2.102"]', "targets.internet"),
         ('line = "eth0"', 'line = ""', "router.line"),
         ('line = "eth0"', "", "router.line"),
         ('pc = "eth1"', 'pc = "eth0"', "router.pc"),
@@ -110,16 +113,24 @@ def test_the_passwords_are_in_no_text_made_of_the_settings(write):
         ("loss_percent = 10", 'loss_percent = "10"', "rule.loss_percent"),
         ("full_line_mbps = 900", "full_line_mbps = 0", "rule.full_line_mbps"),
         ("full_line_mbps = 900", "full_line_mbps = true", "rule.full_line_mbps"),
+        ("full_line_mbps = 900", "full_line_mbps = inf", "rule.full_line_mbps"),
+        ("full_line_mbps = 900", "full_line_mbps = nan", "rule.full_line_mbps"),
+        ("loss_percent = 10", "loss_percent = nan", "rule.loss_percent"),
         ("loss_percent = 10", "loss_percentage = 10", "rule.loss_percentage"),
+        ('time_zone = "Europe/Stockholm"', 'timezone = "Europe/Stockholm"', "timezone"),
+        ("[rule]", "[rules]\n[rule]", "rules"),
         ('"Europe/Stockholm"', '"Europe/Nowhere"', "time_zone"),
+        ('"Europe/Stockholm"', '"../Stockholm"', "time_zone"),
         ('folder = "/data"', "", "store.folder"),
         ('"/config/snmp-password"', '"/config/not-there"', "not-there"),
         ('"/config/snmp-password"', '"/config/empty"', "empty"),
+        ('"/config/snmp-password"', '"/config/not-text"', "router.password_file"),
         ('password_file = "/config/mqtt-password"', "", "mqtt.password_file"),
     ],
 )
 def test_settings_that_cant_be_used_are_refused_by_name(old, new, named, write, secrets):
     (secrets / "empty").write_text("\n")
+    (secrets / "not-text").write_bytes(b"\xff\xfe")
     with pytest.raises(ConfigError) as refused:
         load(write(old, new))
     assert named in str(refused.value)
@@ -133,14 +144,30 @@ def test_a_missing_section_is_named(write, secrets):
         load(path)
 
 
+@pytest.mark.parametrize("name", ["targets", "rule", "store"])
+def test_a_section_that_isnt_one_is_refused_by_name(name, write):
+    path = write()
+    without = re.sub(rf"(?ms)^\[{name}\]$.*?(?=^\[|\Z)", "", path.read_text())
+    path.write_text(f"{name} = 5\n{without}")
+    with pytest.raises(ConfigError, match=rf"{name} must be a section"):
+        load(path)
+
+
+@pytest.mark.parametrize("ending", ["", "\n", "\r\n"], ids=["none", "a newline", "Windows'"])
+def test_a_password_is_its_files_line_without_the_line_ending(ending, write, secrets):
+    (secrets / "snmp-password").write_bytes(b" with spaces " + ending.encode())
+    assert load(write()).router.password == " with spaces "
+
+
 @pytest.mark.parametrize("load_it", [load, load_for_spells])
 def test_a_file_that_is_missing_or_isnt_toml_is_named(load_it, tmp_path):
     path = tmp_path / "config.toml"
     with pytest.raises(ConfigError, match=r"config\.toml"):
         load_it(path)
-    path.write_text("[targets\n")
-    with pytest.raises(ConfigError, match=r"config\.toml"):
-        load_it(path)
+    for content in (b"[targets\n", b'time_zone = "\xff"\n'):
+        path.write_bytes(content)
+        with pytest.raises(ConfigError, match=r"config\.toml"):
+            load_it(path)
 
 
 def test_the_spells_command_needs_no_passwords(write, secrets):
