@@ -1,0 +1,13 @@
+# The rule long-term (a tool on the machine the service runs on) moves the detail files to the archive by.
+# The service copies it beside the files at each start. `holds` is all that whoever reads an archived file has to go by.
+name = "internet-watch"
+folder = "~/internet-watch/detail"
+pattern = "internet-*.csv"
+days = 90
+new_file_days = 1
+holds = """\
+A house's internet line, a CSV file per UTC day with a row per 10 seconds, time in UTC at the row's start. \
+gateway is the house's router, internet_1 and internet_2 two public addresses: _sent and _lost are pings, _ms the mean \
+reply time, empty when none came. line_ is the internet line and pc_ one computer's port on the router: _down_bytes and \
+_up_bytes are what went from and to the internet or the rest of the house, _errors new errors on the port. These are \
+empty when the router didn't answer. No row: the service didn't run."""

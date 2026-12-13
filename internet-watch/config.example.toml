@@ -1,0 +1,38 @@
+# internet-watch configuration. Copy to ~/.config/internet-watch/config.toml and
+# fill in. The addresses here are examples (192.0.2.0/24 is kept for documentation).
+
+# Shown times (the spells command); everything is stored in UTC. Optional:
+# Europe/Stockholm when left out.
+time_zone = "Europe/Stockholm"
+
+[targets]
+# IPv4 addresses, pinged twice a second each.
+gateway = "192.0.2.1"                        # the router, also asked over SNMP
+internet = ["192.0.2.101", "192.0.2.102"]    # two public addresses that answer pings, in different networks
+
+[router]
+# SNMP v3, SHA and AES, read only.
+port = 161                                   # optional: 161 when left out
+username = "example"
+password_file = "/config/snmp-password"
+line = "eth0"                                # the port the internet line is in, by its interface name
+pc = "eth1"                                  # the port whose share of the traffic is kept
+
+[rule]
+# Optional, with these defaults. Over a minute: at least this loss to both internet
+# addresses, with no 10 seconds over this rate in either direction, is a limited line.
+loss_percent = 10
+full_line_mbps = 900
+
+[store]
+folder = "/data"
+
+[mqtt]
+host = "192.0.2.10"
+port = 1883
+username = "internet-watch"
+password_file = "/config/mqtt-password"
+# Optional, with these defaults.
+client_id = "internet-watch"
+discovery_prefix = "homeassistant"
+base_topic = "internet-watch"
