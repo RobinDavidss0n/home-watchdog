@@ -23,8 +23,13 @@ the disk being full at the start is no different. Spells found in a database tha
 later join the list, one still running as ended: nobody took it up.
 
 **A broken database** (not SQLite, or damaged) is put aside at the start, and when it is opened
-again after trouble, as minutes-broken-20270314T120000Z.sqlite, the time being `now`, and a new one is started; a
--wal, -shm or -journal left beside it must not reach the new one. It is logged as an error.
+again after trouble, as minutes-broken-20270314T120000Z.sqlite, the time being `now`, and a new
+one is started; a -wal, -shm or -journal left beside it must not reach the new one. It is logged
+as an error. A new one started while the service runs, the old one being broken or gone, gets
+every spell, but not the minutes of before. So once the service has restarted too, the figures
+of a spell that was running then are added up from the minutes stored since.
+
+**A `detail/` that is gone** is made again at the next try, with the archive's rule in it.
 """
 
 from __future__ import annotations
@@ -158,9 +163,9 @@ class _DayFiles:
 
     def _write(self) -> None:
         with _trouble_stays_here(self._trouble, f"can't write the files in {self._folder}"):
-            if not self._ready:
+            ready, self._ready = self._ready, False  # after any trouble: the folder may be what is gone
+            if not ready:
                 self._make_ready()
-                self._ready = True
             while self._waiting:
                 row = self._waiting[0]
                 path = self._folder / f"internet-{row.start:%Y-%m-%d}.csv"
@@ -168,6 +173,7 @@ class _DayFiles:
                 # Written: whatever fails from here on, it isn't to be written again.
                 self._waiting.popleft()
                 os.utime(path, (row.start.timestamp(), row.start.timestamp()))
+            self._ready = True
 
     def _make_ready(self) -> None:
         self._folder.mkdir(parents=True, exist_ok=True)
@@ -256,7 +262,7 @@ class _Database:
         with self._reaching_it():
             if self._db is None:
                 self._db = self._opened()
-                self._take_in_spells_found_late()
+                self._compare_spells()
             with self._db:
                 self._db.executemany(_insert("minutes", MINUTE_COLUMNS), map(_minute_row, self._waiting))
                 self._db.executemany(
@@ -265,14 +271,15 @@ class _Database:
             self._waiting.clear()
             self._unsaved.clear()
 
-    def _take_in_spells_found_late(self) -> None:
-        """A database that couldn't be opened at the start has spells nobody knew of. One that was
-        running then was taken up by no one, so none but this would ever end it."""
-        for spell in _stored_spells(self._db):
-            if spell.start not in self._spells:
-                self._spells[spell.start] = replace(spell, running=False)
-                if spell.running:
-                    self._unsaved.add(spell.start)
+    def _compare_spells(self) -> None:
+        """Makes the spells in memory and those in a database opened while the service runs the
+        same: a new one, the old one being lost, has none of them, and one that couldn't be opened
+        at the start has some nobody knew of. One of those that was running was taken up by no one,
+        so none but this would ever end it."""
+        stored = {spell.start: spell for spell in _stored_spells(self._db)}
+        for start in stored.keys() - self._spells.keys():
+            self._spells[start] = replace(stored[start], running=False)
+        self._unsaved = {start for start, spell in self._spells.items() if stored.get(start) != spell}
 
     def _opened(self) -> sqlite3.Connection:
         self._path.parent.mkdir(parents=True, exist_ok=True)

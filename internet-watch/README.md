@@ -25,6 +25,7 @@ A minute is
 
 A limited spell starts at the first limited minute and ends once five clean minutes have come in a row, or when an outage starts.
 An outage ends with the first minute that has an answer. Either also ends when no minute has been judged for over 10 minutes. Its end is always that of its last bad minute.
+A minute that isn't judged counts in none of a spell's figures.
 
 ### When the rule fails
 
@@ -41,6 +42,7 @@ A TOML file; [config.example.toml](config.example.toml) describes every setting.
 A setting that is missing, unknown or can't be used stops the service at the start, with a line in its log that names it.
 
 The router needs SNMP v3 switched on, with a user whose password is used for both signing (SHA) and encryption (AES), and 64-bit counters (`ifHCInOctets`).
+SNMP v3 takes a user name of at most 32 bytes (in UTF-8: an "å" is two) and a password of at least 8 characters; others are refused at the start.
 The broker needs a login that may write under `internet-watch/` and `homeassistant/`.
 
 ## What it keeps
@@ -56,6 +58,9 @@ In `store.folder`, with times in UTC:
 
 The service never deletes anything. While the disk is full or away the newest day's rows and minutes and all the spells wait in
 memory. A broken database is put aside as `minutes-broken-<time>.sqlite` and a new one started; the log says so.
+
+When that happens while the service runs, or the database is gone, all the spells go into the new one, but the minutes of before
+don't. Found broken at a start, it takes the spells with it: they are only in the file that was put aside.
 
 ## In Home Assistant
 

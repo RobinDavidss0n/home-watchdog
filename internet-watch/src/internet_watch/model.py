@@ -90,14 +90,14 @@ class Spell:
     """A stretch when the line was LIMITED or in OUTAGE, from the start of its first bad
     minute to the end of its last one (so far, while `running`).
 
-    The figures are over every stored minute from start to end, also the clean ones
-    between bad ones, but not those after the last bad one. A minute's loss is the mean of
-    the two internet targets' losses: `worst_loss` is the highest minute's, `mean_loss` the
-    two targets' lost pings out of those sent. The rates are the line's, the mean one over
-    the minutes whose traffic is known. `pc_share` is the PC's download in percent of the
-    line's, None when nothing was downloaded; it can pass 100, since traffic inside the
-    house goes through the PC's port too. `errors` is new errors on both ports. Rates, share
-    and errors are None when no minute's traffic is known."""
+    The figures are over every judged minute from start to end, also the clean ones between
+    bad ones, but neither those after the last bad one nor any that isn't judged. A minute's
+    loss is the mean of the two internet targets' losses: `worst_loss` is the highest
+    minute's, `mean_loss` the two targets' lost pings out of those sent. The rates are the
+    line's, the mean one over the minutes whose traffic is known. `pc_share` is the PC's
+    download in percent of the line's, None when nothing was downloaded; it can pass 100,
+    since traffic inside the house goes through the PC's port too. `errors` is new errors on
+    both ports. Rates, share and errors are None when no judged minute's traffic is known."""
 
     kind: str
     start: datetime

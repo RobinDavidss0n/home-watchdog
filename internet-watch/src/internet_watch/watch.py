@@ -27,7 +27,9 @@ judged, or wasn't measured, doesn't break the row. It ends too when an outage st
 outage ends at the first judged minute that isn't one, and loss from that minute on is a new
 limited spell. Either ends when the service's last judged minute ended over 10 minutes before
 a reading's `at` (the service or the gateway was away), also right after a start. Whatever
-ended it, its end is the end of its last bad minute.
+ended it, its end is the end of its last bad minute. Its figures are over the judged minutes up
+to then, clean ones included: one that isn't judged, or is no minute at all, is stored as any
+other but is in none of them.
 """
 
 from __future__ import annotations
@@ -102,11 +104,7 @@ class Watch:
         self._running: _RunningSpell | None = None
         found = store.running_spell()
         if found is not None:
-            spell, minutes = found
-            self._running = _RunningSpell.taken_up(spell, [minute for minute in minutes if minute.start < spell.end])
-            for minute in minutes:
-                if minute.start >= spell.end:
-                    self._weigh(minute)
+            self._take_up(*found)
 
     def take(self, reading: Reading) -> None:
         """The next reading. One that isn't later than the one before (the clock was set
@@ -140,6 +138,14 @@ class Watch:
         if first or minute_closed or left_alone:
             self._publish_spells()
 
+    def _take_up(self, spell: Spell, minutes: Sequence[Minute]) -> None:
+        """`minutes` are those stored since its start."""
+        judged = [minute for minute in minutes if _judge(minute, self._settings) is not _Verdict.NONE]
+        self._running = _RunningSpell.taken_up(spell, [minute for minute in judged if minute.start < spell.end])
+        for minute in judged:
+            if minute.start >= spell.end:
+                self._weigh(minute)
+
     def _close_row(self, ports: dict[str, Counters] | None) -> None:
         """`ports` are the counters at the row's end."""
         start, before = self._open_row.start, self._row_end
@@ -160,16 +166,16 @@ class Watch:
     def _weigh(self, minute: Minute) -> None:
         """What the next minute means for the spells."""
         verdict = _judge(minute, self._settings)
+        if verdict is _Verdict.NONE:
+            return
         running = self._running
         if running is not None:
-            if verdict is _Verdict.NONE:
-                running.add_unjudged(minute)
-            elif verdict.value == running.spell.kind:
+            if verdict.value == running.spell.kind:
                 running.add_bad(minute)
                 self._store.save_spell(running.spell)
             elif verdict is _Verdict.CLEAN and running.spell.kind == LIMITED:
                 running.add_clean(minute)
-                if running.clean == CLEAN_MINUTES_TO_END:
+                if len(running.clean) == CLEAN_MINUTES_TO_END:
                     self._end_spell()
             else:
                 self._end_spell()
@@ -304,9 +310,8 @@ class _RunningSpell:
     def __init__(self, spell: Spell) -> None:
         self.spell = spell
         self.judged_until = spell.end
-        self.clean = 0  # minutes since the last bad one
-        self._sums = _Sums()  # over the minutes in `spell`
-        self._since: list[Minute] = []  # stored after them: the spell's too once a bad one follows
+        self.clean: list[Minute] = []  # those since the last bad one: the spell's too once another follows
+        self._sums = _Sums()  # over the judged minutes in `spell`
 
     @classmethod
     def started(cls, kind: str, minute: Minute) -> _RunningSpell:
@@ -316,31 +321,26 @@ class _RunningSpell:
 
     @classmethod
     def taken_up(cls, spell: Spell, minutes: Sequence[Minute]) -> _RunningSpell:
-        """One from the store, with its minutes up to its end."""
+        """One from the store, with its judged minutes up to its end."""
         running = cls(spell)
         for minute in minutes:
             running._sums.add(minute)
         return running
 
-    def add_unjudged(self, minute: Minute) -> None:
-        self._since.append(minute)
-
     def add_clean(self, minute: Minute) -> None:
-        self._since.append(minute)
-        self.clean += 1
+        self.clean.append(minute)
         self.judged_until = minute.start + MINUTE
 
     def add_bad(self, minute: Minute) -> None:
-        for one in (*self._since, minute):
+        for one in (*self.clean, minute):
             self._sums.add(one)
-        self._since = []
-        self.clean = 0
+        self.clean = []
         self.judged_until = minute.start + MINUTE
         self.spell = self._sums.spell(self.spell.kind, self.spell.start, end=minute.start + MINUTE)
 
 
 class _Sums:
-    """A running spell's minutes added up, so a long spell's needn't be kept."""
+    """A running spell's judged minutes added up, so a long spell's needn't be kept."""
 
     def __init__(self) -> None:
         self._worst_loss = 0.0
@@ -351,7 +351,7 @@ class _Sums:
 
     def add(self, minute: Minute) -> None:
         internet = [minute.pings[target] for target in INTERNET]
-        self._worst_loss = max(self._worst_loss, mean_loss(*internet) or 0)
+        self._worst_loss = max(self._worst_loss, mean_loss(*internet))
         self._internet = _added([self._internet, *internet])
         if minute.traffic is not None:
             self._with_traffic += 1

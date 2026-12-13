@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import shutil
 import sqlite3
 import tomllib
 from contextlib import closing
@@ -233,6 +234,18 @@ def test_the_archive_rule_is_put_beside_the_day_files_at_each_start(folder):
     assert [file.name for file in (folder / "detail").iterdir() if fnmatch(file.name, rule["pattern"])] == [
         "internet-2027-03-14.csv"
     ]
+
+
+def test_a_detail_folder_deleted_while_the_service_runs_is_made_again_with_the_rows_since(folder):
+    store = Store(folder)
+    store.add_row(a_row(NOON))
+    shutil.rmtree(folder / "detail")
+    store.add_row(a_row(at("12:00:10")))  # finds it gone
+    store.add_row(a_row(at("12:00:20")))
+    assert times(folder, "2027-03-14") == ["12:00:10", "12:00:20"]
+    rule = folder / "detail" / "long-term.toml"
+    assert rule.read_text() == (files("internet_watch") / "long-term.toml").read_text()
+    store.close()
 
 
 # --- A broken database -------------------------------------------------------------------

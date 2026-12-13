@@ -154,6 +154,14 @@ def test_an_snmp_user_name_over_32_characters_is_refused_with_the_limit(write, s
     assert re.search(r"\b32\b", said)
 
 
+def test_the_snmp_user_names_limit_is_counted_in_bytes(write, secrets):
+    with pytest.raises(ConfigError) as refused:
+        load(write('username = "example"', f'username = "{"å" * 17}"'))  # 34 bytes
+    said = str(refused.value).replace(str(secrets), "")
+    assert "router.username" in said
+    assert re.search(r"\b32 bytes\b", said)
+
+
 def test_the_shortest_snmp_password_and_the_longest_user_name_are_taken(write, secrets):
     (secrets / "snmp-password").write_text("hunter78\n")
     router = load(write('username = "example"', f'username = "{"u" * 32}"')).router

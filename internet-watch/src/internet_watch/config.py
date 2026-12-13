@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from .model import GATEWAY, INTERNET
 from .mqtt import MqttSettings
 from .pinger import PINGS_PER_SECOND
-from .router import RouterSettings
+from .router import LONGEST_USERNAME_BYTES, SHORTEST_PASSWORD, RouterSettings
 from .watch import WatchSettings
 
 
@@ -64,6 +64,12 @@ def load(path: Path) -> Config:
         pc=section.text("pc"),
         port=section.port("port", RouterSettings.port),
     )
+    if len(router.username.encode()) > LONGEST_USERNAME_BYTES:
+        raise section.error("username", f"must be at most {LONGEST_USERNAME_BYTES} bytes in UTF-8, SNMP v3's limit")
+    if len(router.password) < SHORTEST_PASSWORD:
+        raise section.error(
+            "password_file", f"names a file whose password is under {SHORTEST_PASSWORD} characters, SNMP v3's limit"
+        )
     if router.pc == router.line:
         raise section.error("pc", "must be another port than router.line")
     section.end()
@@ -176,7 +182,7 @@ class _Section:
         """The one in the file the key names."""
         file = Path(self.text(key))
         try:
-            password = file.read_text().removesuffix("\n").removesuffix("\r")
+            password = file.read_text().removesuffix("\n")
         except (OSError, ValueError) as err:  # ValueError: not text
             raise self.error(key, f"names a file that can't be read: {err}") from err
         if not password:

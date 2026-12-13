@@ -35,6 +35,10 @@ IF_IN_ERRORS = "1.3.6.1.2.1.2.2.1.14"
 IF_OUT_ERRORS = "1.3.6.1.2.1.2.2.1.20"
 COLUMNS = (IF_NAME, IF_HC_IN_OCTETS, IF_HC_OUT_OCTETS, IF_IN_ERRORS, IF_OUT_ERRORS)
 
+# SNMP v3's own limits: pysnmp or the router refuses a login past them at every read.
+LONGEST_USERNAME_BYTES = 32
+SHORTEST_PASSWORD = 8
+
 READ_TIMEOUT_SECONDS = 3.5  # for a whole read, however many answers it takes
 NAMES_PER_ANSWER = 25
 NO_VALUE = (NoSuchObject, NoSuchInstance, EndOfMibView)
