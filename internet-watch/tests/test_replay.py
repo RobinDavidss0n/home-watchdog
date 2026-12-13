@@ -58,41 +58,22 @@ pings per target, so a limited spell's mean is the mean of its minutes':
 
 from __future__ import annotations
 
-import csv
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from feed import Feed
+from logs import lines_of, pings_before
 
 from internet_watch.watch import Watch, WatchSettings
-
-LOG = Path(__file__).parent / "fixtures" / "loss-log.csv"
-
-
-def pings_of(line: dict) -> dict[str, list[float | None]]:
-    """A line's 50 pings per target."""
-    pings = {}
-    for target in ("gateway", "internet_1", "internet_2"):
-        lost = round(float(line[f"{target}_loss"]) / 2)  # a ping is 2 %
-        pings[target] = [None] * lost + [6.0] * (50 - lost)
-    return pings
-
-
-def replay(feed: Feed) -> None:
-    with LOG.open(newline="") as file:
-        lines = [(datetime.fromisoformat(line["time"]).replace(tzinfo=UTC), line) for line in csv.DictReader(file)]
-    while lines:
-        pings = {}
-        if lines[0][0] < feed.at + timedelta(seconds=5):
-            pings = pings_of(lines.pop(0)[1])
-        feed.reading(pings, down=40, pc_down=30)
 
 
 def test_the_spells_of_a_real_evening(store, publisher):
     settings = WatchSettings(loss_percent=10, full_line_mbps=900, pings_per_minute=100)  # two lines a minute
     watch = Watch(settings, store, publisher)
-    replay(Feed(watch, start=datetime(2000, 1, 1, 22, 54, tzinfo=UTC), quiet_first=False))
+    feed = Feed(watch, start=datetime(2000, 1, 1, 22, 54, tzinfo=UTC), quiet_first=False)
+    losses = lines_of("loss-log.csv")
+    while losses:
+        feed.reading(pings_before(feed.at + timedelta(seconds=5), losses), down=40, pc_down=30)
 
     assert [
         (s.kind, f"{s.start:%d %H:%M}", f"{s.end:%d %H:%M}", s.running, s.worst_loss, s.mean_loss)
