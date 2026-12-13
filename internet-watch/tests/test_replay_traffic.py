@@ -51,12 +51,13 @@ gateway lost nothing but where it says so.
 
 The full line changes no spell this evening, only which minutes are bad, so the test looks at those too.
 
-The spells' figures, over all their minutes, the clean ones and those that were none between included:
+The spells' figures, over all their minutes, the clean ones between bad ones included, but not those that were
+no minute at all:
 
-    20:37 to 20:58, 21 minutes. The minute of the highest loss is 20:47, the router's restart. 41 lines of
-        pings lost 765 % together, a line being the mean of its two targets. The traffic is known in 18
-        minutes (not 20:47, 20:48 and 20:50): 8 104 469 826 bytes down, 3 887 898 506 up, 8 002 189 497
-        to the PC. Highest over 10 seconds: 1 263 780 801 bytes down from 20:49:00, 974 199 861 up
+    20:37 to 20:58, 21 minutes, 19 of them counted: 20:47 and 20:48, the router's restart, are not. The highest
+        loss is 20:46's, 33.5. 38 lines of pings lost 562 % together, a line being the mean of its two
+        targets. The traffic is known in 18 minutes (not in 20:50): 8 104 469 826 bytes down, 3 887 898 506 up,
+        8 002 189 497 to the PC. Highest over 10 seconds: 1 263 780 801 bytes down from 20:49:00, 974 199 861 up
         from 20:53:20.
     20:58 to 21:10, 12 minutes: 961 262 bytes down, the last of them before 20:58:10, and 87 675 up, none to
         the PC.
@@ -123,7 +124,7 @@ def test_the_spells_of_an_evening_with_its_traffic(store, publisher):
         ("limited", "21:11", "21:38", False),
     ]
     first, outage, second = store.spells()
-    assert (first.worst_loss, first.mean_loss) == (pytest.approx(100), pytest.approx(765 / 41))
+    assert (first.worst_loss, first.mean_loss) == (pytest.approx(33.5), pytest.approx(562 / 38))
     assert (first.down_max, first.up_max) == (mbps(1_263_780_801, 10), mbps(974_199_861, 10))
     assert (first.down_mean, first.up_mean) == (mbps(8_104_469_826, 18 * 60), mbps(3_887_898_506, 18 * 60))
     assert first.pc_share == pytest.approx(100 * 8_002_189_497 / 8_104_469_826)

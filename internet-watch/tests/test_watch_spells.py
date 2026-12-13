@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from feed import NOON, SETTINGS, Feed, at, only, stored_minutes, told
+from feed import NOON, SETTINGS, Feed, at, only, stored_minute, stored_minutes, told
 
 from internet_watch.model import Spell
 from internet_watch.watch import Watch
@@ -222,6 +222,65 @@ def test_an_outage_with_the_router_silent_has_no_traffic_figures(feed, store):
 def test_an_outage_without_any_download_has_no_pc_share(feed, store):
     feed.minute(**DOWN, down=0, up=0, pc_down=0)
     assert store.spells() == [Spell("outage", NOON, at("12:01"), True, 100, 100, 0, 0, 0, 0, None, 0)]
+
+
+@pytest.mark.parametrize(
+    "unjudged",
+    [
+        pytest.param({"lost": (59, 59), "sent": 59}, id="too few pings"),
+        pytest.param({"lost": (120, 59), "sent": (120, 120, 59)}, id="too few to one target"),
+        pytest.param({"lost": (120, 120), "gateway_lost": 120}, id="the gateway silent"),
+        pytest.param({"lost": (90, 90), "gateway_lost": 12}, id="10 % lost to the gateway too"),
+    ],
+)
+def test_a_minute_that_isnt_judged_is_in_none_of_a_spells_figures(unjudged, feed, store, publisher, tmp_path):
+    feed.line_errors += 2
+    feed.minute(lost=(12, 24), down=50, up=5, pc_down=40)  # 10 and 20 %
+    feed.minute(lost=(0, 0), down=110, up=8, pc_down=100)  # clean: it counts
+    feed.line_errors += 50
+    feed.pc_errors += 50
+    feed.minute(**unjudged, down=800, up=90, pc_down=8)
+    feed.pc_errors += 1
+    feed.minute(lost=(60, 36), down=20, up=5, pc_down=10)  # 50 and 30 %
+
+    expected = Spell(
+        kind="limited",
+        start=NOON,
+        end=at("12:04"),
+        running=True,
+        worst_loss=pytest.approx(40),  # the last minute
+        mean_loss=pytest.approx(100 * 132 / 720),  # of three minutes
+        down_max=pytest.approx(110),
+        down_mean=pytest.approx((50 + 110 + 20) / 3),
+        up_max=pytest.approx(8),
+        up_mean=pytest.approx((5 + 8 + 5) / 3),
+        pc_share=pytest.approx(100 * 150 / 180),
+        errors=3,
+    )
+    assert store.spells() == [expected]
+    assert publisher.latest[0] == [expected]
+    # It is kept where the minutes and the rows are.
+    minute = stored_minute(tmp_path / "data", "12:02")
+    assert (minute["line_down_bytes"], minute["pc_errors"]) == (6_000_000_000, 50)
+    day = (tmp_path / "data/detail/internet-2027-03-14.csv").read_text()
+    assert day.count("\n2027-03-14T12:02:") == 6
+
+
+def test_a_minute_that_isnt_judged_is_in_none_of_an_outages_figures(feed, store):
+    feed.minute(**DOWN, down=0, up=0, pc_down=0)
+    feed.line_errors += 50
+    feed.minute(lost=(59, 59), sent=59, down=800, up=90, pc_down=8)
+    feed.minute(**DOWN, down=0, up=0, pc_down=0)
+    assert store.spells() == [Spell("outage", NOON, at("12:03"), True, 100, 100, 0, 0, 0, 0, None, 0)]
+
+
+def test_a_spell_whose_only_known_traffic_is_of_a_minute_that_isnt_judged_has_no_traffic_figures(feed, store):
+    feed.minute(**DOWN, snmp=False)
+    feed.minutes(2, lost=(59, 59), sent=59)  # the first one's traffic isn't known yet
+    feed.minute(**DOWN, snmp=False)
+    assert store.spells() == [
+        Spell("outage", NOON, at("12:04"), True, 100, 100, None, None, None, None, None, None)
+    ]  # fmt: skip
 
 
 # --- What is published -------------------------------------------------------------------

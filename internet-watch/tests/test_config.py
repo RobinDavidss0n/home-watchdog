@@ -136,6 +136,36 @@ def test_settings_that_cant_be_used_are_refused_by_name(old, new, named, write, 
     assert named in str(refused.value)
 
 
+def test_an_snmp_password_under_8_characters_is_refused_with_the_limit_and_without_the_password(write, secrets):
+    (secrets / "snmp-password").write_text("hunter7\n")
+    with pytest.raises(ConfigError) as refused:
+        load(write())
+    said = str(refused.value).replace(str(secrets), "")
+    assert "router.password_file" in said
+    assert re.search(r"\b8\b", said)
+    assert "hunter7" not in said
+
+
+def test_an_snmp_user_name_over_32_characters_is_refused_with_the_limit(write, secrets):
+    with pytest.raises(ConfigError) as refused:
+        load(write('username = "example"', f'username = "{"u" * 33}"'))
+    said = str(refused.value).replace(str(secrets), "")
+    assert "router.username" in said
+    assert re.search(r"\b32\b", said)
+
+
+def test_the_shortest_snmp_password_and_the_longest_user_name_are_taken(write, secrets):
+    (secrets / "snmp-password").write_text("hunter78\n")
+    router = load(write('username = "example"', f'username = "{"u" * 32}"')).router
+    assert (router.username, router.password) == ("u" * 32, "hunter78")
+
+
+def test_the_brokers_login_has_no_such_limits(write, secrets):
+    (secrets / "mqtt-password").write_text("x\n")
+    mqtt = load(write('username = "internet-watch"', f'username = "{"u" * 33}"')).mqtt
+    assert (mqtt.username, mqtt.password) == ("u" * 33, "x")
+
+
 def test_a_missing_section_is_named(write, secrets):
     path = write()
     text = path.read_text()

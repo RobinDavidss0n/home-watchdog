@@ -297,9 +297,50 @@ def test_a_database_found_broken_while_the_service_runs_is_put_aside_and_the_min
 
     assert store.spells() == [LIMITED, OUTAGE]
     assert list(stored_minutes(folder)) == ["11:59", "12:00", "12:01"]
-    assert LIMITED in read_spells(folder)
+    assert read_spells(folder) == [LIMITED, OUTAGE]
     assert (folder / "minutes-broken-20270314T120000Z.sqlite").read_bytes() == b"this is not a database\n" * 400
     assert len(list(folder.glob("minutes-broken-*"))) == 1
+    store.close()
+
+
+def deleted(database) -> None:
+    database.unlink()
+
+
+@pytest.mark.parametrize("lose_it", [broken_by_text, deleted])
+def test_a_new_database_started_while_the_service_runs_has_every_spell(lose_it, folder):
+    """So a restart takes up the one that runs, and the spells command still has them all. The
+    minutes of before aren't brought back."""
+    store = Store(folder)
+    store.save_spell(OUTAGE)
+    store.save_spell(LIMITED)
+    store.add_minute(a_minute(at("12:02")))
+    lose_it(folder / "minutes.sqlite")
+    for clock in ("12:03", "12:04"):  # the first finds the old one lost, the second starts a new one
+        store.add_minute(a_minute(at(clock)))
+
+    assert read_spells(folder) == [LIMITED, OUTAGE]
+    assert list(stored_minutes(folder)) == ["12:03", "12:04"]
+    store.close()
+    store = Store(folder)
+    assert store.spells() == [LIMITED, OUTAGE]
+    assert store.running_spell() == (LIMITED, [a_minute(at("12:03")), a_minute(at("12:04"))])
+    store.close()
+
+
+@pytest.mark.parametrize("lose_it", [broken_by_text, deleted])
+def test_a_new_database_has_every_spell_also_when_the_disk_was_full_as_it_was_started(lose_it, folder):
+    store = Store(folder)
+    store.save_spell(OUTAGE)
+    store.save_spell(LIMITED)
+    lose_it(folder / "minutes.sqlite")
+    store.add_minute(a_minute(at("12:03")))
+    with full_disk():
+        store.add_minute(a_minute(at("12:04")))
+    store.add_minute(a_minute(at("12:05")))
+
+    assert read_spells(folder) == [LIMITED, OUTAGE]
+    assert list(stored_minutes(folder)) == ["12:03", "12:04", "12:05"]
     store.close()
 
 

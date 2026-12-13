@@ -74,6 +74,38 @@ def test_loss_after_a_restart_carries_the_spell_on_with_its_figures(service):
     assert (spell.down_max, spell.down_mean) == (pytest.approx(100), pytest.approx(75))
 
 
+@pytest.mark.parametrize("restart_after", [2, 3], ids=["before the next bad minute", "after it"])
+@pytest.mark.parametrize(
+    "unjudged",
+    [
+        pytest.param({"lost": (59, 59), "sent": 59}, id="too few pings"),
+        pytest.param({"lost": (120, 120), "gateway_lost": 120}, id="the gateway silent"),
+    ],
+)
+def test_a_minute_that_isnt_judged_is_in_none_of_a_spells_figures_after_a_restart_either(
+    unjudged, restart_after, service
+):
+    minutes = [
+        {"lost": (12, 24), "down": 50, "up": 5, "pc_down": 40},  # 10 and 20 %
+        {**unjudged, "down": 800, "up": 90, "pc_down": 8},
+        {"lost": (60, 36), "snmp": False},  # 50 and 30 %
+        {"lost": (12, 12), "snmp": False},
+    ]
+    for minute in minutes[:restart_after]:
+        service.feed.line_errors += 2
+        service.feed.minute(**minute)
+    service.restart(away=timedelta(0))
+    for minute in minutes[restart_after:]:
+        service.feed.minute(**minute)
+
+    spell = only(service.store.spells())
+    assert told([spell]) == [("limited", "12:00", "12:04", True)]
+    assert (spell.worst_loss, spell.mean_loss) == (pytest.approx(40), pytest.approx(100 * 156 / 720))
+    assert (spell.down_max, spell.down_mean) == (pytest.approx(50), pytest.approx(50))
+    assert (spell.up_max, spell.up_mean) == (pytest.approx(5), pytest.approx(5))
+    assert (spell.pc_share, spell.errors) == (pytest.approx(80), 2)
+
+
 def test_an_outage_goes_on_after_a_restart(service):
     service.feed.minutes(2, **DOWN)
     service.restart(away=timedelta(minutes=2))
