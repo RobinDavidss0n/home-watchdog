@@ -32,6 +32,8 @@ A minute that isn't judged counts in none of a spell's figures.
 - **A slow line that nobody is using shows no loss, so it isn't seen.** The loss comes from sending more than the limited
   line takes; with little traffic every ping gets through. No spell means "no trouble while somebody used the line", not
   "the line was fine".
+- A minute of short bursts can look limited: the rate is taken over 10 seconds, so a line that was full for only a part of each reads as
+  less than `full_line_mbps`, while the loss still counts.
 - While the router doesn't answer SNMP no limited spell starts, since the line might have been full. One that runs goes on by the loss alone.
 - Both public addresses having trouble at the same time, the line being fine, looks like a limited line. Choose two in different networks.
 - A line that is slower than `full_line_mbps` when nothing is wrong, and full, looks limited. Set it somewhat under what the line really gives.
