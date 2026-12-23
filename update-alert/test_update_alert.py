@@ -245,6 +245,8 @@ class LoginHoleTests(unittest.TestCase):
                         "An attacker, once on the network, can get an authentication ticket.",
                         "Attackers could forge valid authentication tickets.",
                         "This allowed an attacker with Sys.Audit on / to obtain another user's login ticket.",
+                        "This allowed an attacker to obtain another user’s login ticket.",
+                        "An attacker could get a valid and unexpired login ticket.",
                         "A weak key let an attacker succeed in forging authentication tickets.",
                         "This allows an attacker to obtain an<br />\nauthentication<br />\n<br />\nticket.",
                         "This allows an attacker<br />\nto  obtain\tan   authentication&nbsp; ticket."):
@@ -257,9 +259,17 @@ class LoginHoleTests(unittest.TestCase):
         for details in ("The client gets an authentication ticket when it logs in.",
                         "An attacker with a valid authentication ticket could read the task log.",
                         "An attacker could fill the log. Users obtain a login ticket with their password.",
-                        "An attacker could get the number of a support ticket."):
+                        "An attacker could get the number of a support ticket.",
+                        "An attacker could get the log line of a login ticket."):
             with self.subTest(details):
                 self.assertEqual(self.problems(self.advisory(details), {"qemu-server": "9.2.2"}), {})
+
+    def test_an_attacker_said_not_to_get_a_ticket_is_told_too(self):
+        """One alert too many is better than one missed, so the rule doesn't try to read a "cannot"."""
+        text = self.advisory("An attacker cannot obtain an authentication ticket this way.")
+
+        self.assertEqual(self.problems(text, {"qemu-server": "9.2.2"}),
+                         {"PSA-2026-00200-1": "Something: may let someone in without the password (PSA-2026-00200-1)"})
 
     def test_a_hole_in_the_login_package_without_a_cve_is_told_whatever_its_wording(self):
         text = self.advisory("Newlines were stored as they came.",
@@ -268,6 +278,14 @@ class LoginHoleTests(unittest.TestCase):
         self.assertEqual(self.problems(text, {"libpve-access-control": "9.2.2"}),
                          {"PSA-2026-00200-1": "Something: a hole in the login, no CVE number (PSA-2026-00200-1)"})
         self.assertEqual(self.problems(text, {"libpve-access-control": "9.2.4"}), {})
+
+    def test_a_login_package_hole_is_told_while_any_package_it_is_fixed_in_is_old(self):
+        text = self.advisory("Newlines were stored as they came.",
+                             "libpve-access-control &gt;= 9.2.4<br />\n- pve-manager &gt;= 9.2.28")
+
+        self.assertEqual(self.problems(text, {"libpve-access-control": "9.2.4", "pve-manager": "9.2.24"}),
+                         {"PSA-2026-00200-1": "Something: a hole in the login, no CVE number (PSA-2026-00200-1)"})
+        self.assertEqual(self.problems(text, {"libpve-access-control": "9.2.4", "pve-manager": "9.2.28"}), {})
 
     def test_the_same_wording_without_a_cve_in_another_package_stays_silent(self):
         text = self.advisory("Newlines were stored as they came.")
@@ -279,6 +297,14 @@ class LoginHoleTests(unittest.TestCase):
 
         self.assertEqual(self.problems(text, {"libpve-access-control": "9.2.2"},
                                        scores={"CVE-2026-7777": {"score": 4.3, "vector": "NETWORK"}}), {})
+
+    def test_a_cve_in_the_login_package_without_a_score_yet_waits_for_its_score(self):
+        text = self.advisory("Newlines were stored as they came (CVE-2026-7777).", "libpve-access-control &gt;= 9.2.4")
+        installed = {"libpve-access-control": "9.2.2"}
+
+        self.assertEqual(self.problems(text, installed), {})
+        self.assertEqual(self.problems(text, installed, scores={"CVE-2026-7777": {"score": 9.8, "vector": "NETWORK"}}),
+                         {"PSA-2026-00200-1": "Something: CVE-2026-7777, CVSS 9.8 over the network (PSA-2026-00200-1)"})
 
     def test_a_way_to_a_ticket_is_told_also_with_a_low_scored_cve(self):
         text = self.advisory("An attacker could forge a login ticket (CVE-2026-7777).")
