@@ -327,9 +327,11 @@ class FixedHeadingTests(unittest.TestCase):
 
         for name, text in (
             ("the word inside the details", f"The log says Fixed: pve-manager 9.1.0 here.<br />\n{fix}"),
+            ("Fixed in: inside the details", f"The log says Fixed in: pve-manager 9.1.0 here.<br />\n{fix}"),
             ("a sentence that starts with it", f"Fixed packages are out, pve-manager 9.1.0 is not.<br />\n{fix}"),
             ("what is not fixed, before", f"<b>Not Fixed</b>:<br />\n- pve-manager 9.1.0<br />\n{fix}"),
             ("what is not fixed, after", f"{fix}<b>Not Fixed</b>:<br />\n- pve-manager 9.1.0"),
+            ("what is not fixed, after, in lower case", f"{fix}<b>Not fixed</b>:<br />\n- pve-manager 9.1.0"),
             ("what is not affected, after", f"{fix}<b>Not affected</b>:<br />\n- proxmox-kernel-7.0.0-1-pve"),
             ("details after", f"{fix}<b>Details</b>:<br />\npve-manager 9.1.0 broke it."),
             ("references after", f"{fix}<b>References</b>:<br />\n- pve-manager 9.1.0"),
@@ -468,6 +470,13 @@ class LoginHoleTests(unittest.TestCase):
                          {"PSA-2024-00004-1": "LDAP: missing schema validation for synced attributes: "
                                               "a hole in the login, no CVE number (PSA-2024-00004-1)"})
         self.assertEqual(self.problems(LOGIN_PACKAGE_UNDER_FIXED, {"libpve-access-control": "8.1.1"}), {})
+
+    def test_a_login_package_hole_whose_fix_is_not_out_yet_stays_silent(self):
+        text = ("<b>Subject</b>: PSA-2026-00200-1: Something<br />\n<b>Packages</b>: libpve-access-control<br />\n"
+                "<b>Details</b>: Newlines were stored as they came.<br />\n"
+                "<b>Fixed in</b>:<br />\nA second advisory will be published with the fixed versions.")
+
+        self.assertEqual(self.problems(text, {"libpve-access-control": "9.2.2"}), {})
 
     def test_a_login_package_hole_is_told_while_any_package_it_is_fixed_in_is_old(self):
         text = self.advisory("Newlines were stored as they came.",
