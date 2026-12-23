@@ -56,6 +56,19 @@ PAGE = """
 <article><div class="bbWrapper">Thanks for the fix!</div></article>
 """
 
+# Proxmox's own post, without the line that thanks its finders: no CVE and none of NO_LOGIN_WORDS
+PAM_POST = """<h3 class="bbHeading"><a class="u-anchorTarget" name="-subject-psa-2026-00141-1-pam-authentication-error-handling"></a>Subject: PSA-2026-00141-1: PAM authentication error handling&#8203;<a class="hoverLink" href="#-subject-psa-2026-00141-1-pam-authentication-error-handling" title="Permanent link"></a></h3><br />
+<b>Advisory date</b>: 2026-12-22<br />
+<br />
+<b>Packages</b>: libpve-access-control<br />
+<br />
+<b>Details</b>:<br />
+<br />
+Missing handling of some error conditions during PAM authentication might allow an attacker to obtain an authentication ticket for arbitrary enabled users in the PAM realm.<br />
+<br />
+<b>Fixed in</b>:<br />
+- libpve-access-control &gt;= 9.2.6"""
+
 KEV_LIST = json.dumps({"vulnerabilities": [{"cveID": "CVE-2026-2222"}]})
 TODAY = date(2026, 11, 2)
 
@@ -183,7 +196,8 @@ class FilterTests(unittest.TestCase):
     def test_open_advisory_needing_no_login_is_told(self):
         _, _, auth = parse_proxmox_advisories(PAGE)
 
-        self.assertIn("PSA-2026-00081-1", find_problems(host(), [], [auth], set(), {}))
+        self.assertEqual(find_problems(host(), [], [auth], set(), {}),
+                         {"PSA-2026-00081-1": "Auth problem: needs no login (PSA-2026-00081-1)"})
 
     def test_release_jump(self):
         self.assertTrue(is_new_release("9.2.24", "9.3.1"))
@@ -199,6 +213,90 @@ class FilterTests(unittest.TestCase):
 
         self.assertEqual(wanted_scores(debian(), [kernel], {}, set()), ["CVE-2026-4444", "CVE-2026-98432"])
         self.assertEqual(wanted_scores(debian(), [kernel], {"CVE-2026-4444": {}}, {"CVE-2026-98432"}), [])
+
+
+class LoginHoleTests(unittest.TestCase):
+    """Proxmox advisories that open the login, from the forum's page to the message."""
+
+    def problems(self, text, installed, exploited=frozenset(), scores=None):
+        """What is told on a host with only these packages, {name: version}."""
+        report = {**host(), "installed": installed}
+        advisories = parse_proxmox_advisories(post(text))
+        still_open = [advisory for advisory in advisories if advisory_is_open(advisory, report)]
+
+        return find_problems(report, [], still_open, exploited, scores or {})
+
+    def advisory(self, details, fixed="qemu-server &gt;= 9.2.3"):
+        return (f"<b>Subject</b>: PSA-2026-00200-1: Something<br />\n<b>Details</b>:<br />\n{details}<br />\n"
+                f"<b>Fixed in</b>:<br />\n- {fixed}")
+
+    def test_a_way_to_a_login_ticket_is_told_until_its_fix_is_installed(self):
+        told = {"PSA-2026-00141-1": "PAM authentication error handling: may let someone in without the password "
+                                    "(PSA-2026-00141-1)"}
+
+        for installed, expected in (("9.2.2", told), ("9.2.5", told), ("9.2.6", {}), ("9.3.0", {})):
+            with self.subTest(installed):
+                self.assertEqual(self.problems(PAM_POST, {"libpve-access-control": installed}), expected)
+
+    def test_an_attacker_getting_a_ticket_is_told_however_it_is_written(self):
+        for details in ("This might allow an attacker to obtain an authentication ticket.",
+                        "An attacker could get a login ticket for any user.",
+                        "An attacker can forge a session ticket.",
+                        "An attacker, once on the network, can get an authentication ticket.",
+                        "Attackers could forge valid authentication tickets.",
+                        "This allowed an attacker with Sys.Audit on / to obtain another user's login ticket.",
+                        "A weak key let an attacker succeed in forging authentication tickets.",
+                        "This allows an attacker to obtain an<br />\nauthentication<br />\n<br />\nticket.",
+                        "This allows an attacker<br />\nto  obtain\tan   authentication&nbsp; ticket."):
+            with self.subTest(details):
+                self.assertEqual(self.problems(self.advisory(details), {"qemu-server": "9.2.2"}),
+                                 {"PSA-2026-00200-1": "Something: may let someone in without the password "
+                                                      "(PSA-2026-00200-1)"})
+
+    def test_a_ticket_only_mentioned_stays_silent(self):
+        for details in ("The client gets an authentication ticket when it logs in.",
+                        "An attacker with a valid authentication ticket could read the task log.",
+                        "An attacker could fill the log. Users obtain a login ticket with their password.",
+                        "An attacker could get the number of a support ticket."):
+            with self.subTest(details):
+                self.assertEqual(self.problems(self.advisory(details), {"qemu-server": "9.2.2"}), {})
+
+    def test_a_hole_in_the_login_package_without_a_cve_is_told_whatever_its_wording(self):
+        text = self.advisory("Newlines were stored as they came.",
+                             "pve-manager &gt;= 9.2.28<br />\n- libpve-access-control &gt;= 9.2.4")
+
+        self.assertEqual(self.problems(text, {"libpve-access-control": "9.2.2"}),
+                         {"PSA-2026-00200-1": "Something: a hole in the login, no CVE number (PSA-2026-00200-1)"})
+        self.assertEqual(self.problems(text, {"libpve-access-control": "9.2.4"}), {})
+
+    def test_the_same_wording_without_a_cve_in_another_package_stays_silent(self):
+        text = self.advisory("Newlines were stored as they came.")
+
+        self.assertEqual(self.problems(text, {"qemu-server": "9.2.2"}), {})
+
+    def test_a_low_scored_cve_in_the_login_package_stays_silent(self):
+        text = self.advisory("Newlines were stored as they came (CVE-2026-7777).", "libpve-access-control &gt;= 9.2.4")
+
+        self.assertEqual(self.problems(text, {"libpve-access-control": "9.2.2"},
+                                       scores={"CVE-2026-7777": {"score": 4.3, "vector": "NETWORK"}}), {})
+
+    def test_a_way_to_a_ticket_is_told_also_with_a_low_scored_cve(self):
+        text = self.advisory("An attacker could forge a login ticket (CVE-2026-7777).")
+
+        self.assertEqual(self.problems(text, {"qemu-server": "9.2.2"},
+                                       scores={"CVE-2026-7777": {"score": 4.3, "vector": "NETWORK"}}),
+                         {"PSA-2026-00200-1": "Something: may let someone in without the password (PSA-2026-00200-1)"})
+
+    def test_the_gravest_reason_is_the_one_told(self):
+        ticket = "An unauthenticated attacker could forge a login ticket"
+        installed = {"libpve-access-control": "9.2.2"}
+        fixed = "libpve-access-control &gt;= 9.2.4"
+
+        self.assertEqual(self.problems(self.advisory(f"{ticket} (CVE-2026-7777).", fixed), installed,
+                                       exploited={"CVE-2026-7777"}),
+                         {"PSA-2026-00200-1": "Something: CVE-2026-7777 is actively exploited (PSA-2026-00200-1)"})
+        self.assertEqual(self.problems(self.advisory(f"{ticket}.", fixed), installed),
+                         {"PSA-2026-00200-1": "Something: needs no login (PSA-2026-00200-1)"})
 
 
 class EnvTests(unittest.TestCase):

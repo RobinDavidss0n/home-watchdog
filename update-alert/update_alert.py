@@ -4,8 +4,9 @@
 Runs daily from cron on VM 101. Worth the time means one of:
   - a pending Debian update whose advisory fixes a CVE on CISA's list of exploited ones;
   - the same for a network-facing package with a CVSS >= 9.0 network CVE;
-  - a Proxmox advisory with such a CVE, or that needs no login, for a version newer
-    than what's installed;
+  - a Proxmox advisory for a version newer than what's installed, with such a CVE, or
+    that opens the login: it needs no login, lets an attacker get a login ticket, or
+    has no CVE number at all and is fixed in the login package;
   - a new Proxmox release (9.2 -> 9.3 or higher).
 CVSS alone isn't used for other Debian packages: replayed on this host's real
 upgrades it flagged ~90 CVEs per upgrade, in perl, samba clients and so on, while
@@ -40,6 +41,16 @@ REMIND_DAYS = 7
 MAX_LINES = 5
 FAILED_DAYS_BEFORE_TELLING = 3
 NO_LOGIN_WORDS = ("unauthenticated", "without authentication", "authentication bypass", "without logging in")
+LOGIN_PACKAGE = "libpve-access-control"
+
+# "an attacker to obtain an authentication ticket": all in one sentence, as a ticket alone is mentioned harmlessly too.
+# A full stop ends a sentence only before a space: privileges have them inside (Sys.Audit).
+TICKET_FOR_ATTACKER = re.compile(
+    r"\battackers?\b(?:(?!\.\s).)*?"
+    r"\b(?:obtain(?:s|ed|ing)?|gets?|got|getting|forg(?:e|es|ed|ing))\s+"
+    r"(?:[\w'’-]+\s+){0,4}?"
+    r"(?:login|authentication|session)\s+tickets?\b",
+    re.I | re.S)
 
 # The phone's Android channel: a report to know about, so sound but no pop-up. "default", not
 # "low": the watch only gets notifications that make a sound. The companion app creates the
@@ -134,6 +145,7 @@ def parse_proxmox_advisories(page: str) -> list:
             "title": subject.group(2).replace("​", "").strip(),
             "cves": sorted(set(re.findall(r"CVE-\d{4}-\d+", text))),
             "no_login": any(word in text.lower() for word in NO_LOGIN_WORDS),
+            "gives_ticket": bool(TICKET_FOR_ATTACKER.search(text)),
             "fixed": re.findall(r"([a-z0-9][a-z0-9.+-]*)(?:\s*>=\s*|\s+)(\d[\w.:+~-]*)", fixed_part),
             "kernels": re.findall(r"proxmox-kernel-(\d[\w.]*-\d+)-pve", fixed_part),
         })
@@ -202,6 +214,21 @@ def why_serious(cves: list, exploited: set, scores: dict, use_scores: bool = Tru
     return None
 
 
+def why_login_open(advisory: dict) -> str | None:
+    """How a Proxmox advisory opens the login, whatever its CVEs score."""
+    if advisory["no_login"]:
+        return "needs no login"
+
+    if advisory["gives_ticket"]:
+        return "may let someone in without the password"
+
+    # The wording above can miss one, and without a CVE no score will ever tell
+    if not advisory["cves"] and any(package == LOGIN_PACKAGE for package, _ in advisory["fixed"]):
+        return "a hole in the login, no CVE number"
+
+    return None
+
+
 def is_new_release(old: str, new: str) -> bool:
     return kernel_key(new)[:2] > kernel_key(old)[:2]
 
@@ -217,10 +244,7 @@ def find_problems(host: dict, debian: list, proxmox: list, exploited: set, score
             problems[advisory["id"]] = f"{advisory['source']}: {why} ({advisory['id']})"
 
     for advisory in proxmox:
-        why = why_serious(advisory["cves"], exploited, scores)
-
-        if advisory["no_login"]:
-            why = why or "needs no login"
+        why = why_serious(advisory["cves"], exploited, scores) or why_login_open(advisory)
 
         if why:
             problems[advisory["id"]] = f"{advisory['title']}: {why} ({advisory['id']})"
