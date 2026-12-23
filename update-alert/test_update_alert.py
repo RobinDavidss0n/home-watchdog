@@ -138,6 +138,23 @@ A second advisory will be published with the fixed kernel versions once they are
 <b>References</b>:<br />
 - CVE-2026-43284"""
 
+FIXED_WITH_THE_WORD_VERSION = """<b>Subject</b>: PSA-2024-00010-1: Proxmox VE iSCSI plugin volume path confusion<br />
+<b>Packages</b>: libpve-storage-perl<br />
+<br />
+<b>Fixed</b>:<br />
+- libpve-storage-perl version 8.2.6<br />
+<br />
+<b>References</b>: None"""
+
+FIXED_IN_KERNELS_BY_THEIR_OLD_NAME = """<b>Subject</b>: PSA-2024-00008-1: kernel: DoS via short ethernet frames over tun/tap interfaces<br />
+<b>Fixed</b>:<br />
+- proxmox-kernel-6.8.8-4-pve or later (for the 6.8 kernel series in Proxmox VE 8)<br />
+- proxmox-kernel-6.5.13-6-pve or later (for the 6.5 kernel series in Proxmox VE 8)<br />
+- pve-kernel-5.15.158-2-pve or any later 5.15 based package (for Proxmox VE 7)<br />
+<br />
+<b>References</b>:<br />
+- CVE-2024-41090: missing verification for short frame in tap device"""
+
 LOGIN_PACKAGE_UNDER_FIXED = """<b>Subject</b>: PSA-2024-00004-1: LDAP: missing schema validation for synced attributes<br />
 <b>Package(s)</b>: libpve-access-control<br />
 <br />
@@ -253,6 +270,9 @@ class FixedHeadingTests(unittest.TestCase):
             ("without >=", FIXED_WITHOUT_A_SIGN,
              [("pve-manager", "9.1.5"), ("pve-manager", "8.4.17")], [],
              (seven_0, {"pve-manager": "9.1.4"}), (seven_0, {"pve-manager": "9.1.5"})),
+            ("with the word version", FIXED_WITH_THE_WORD_VERSION,
+             [("libpve-storage-perl", "8.2.6")], [],
+             (seven_0, {"libpve-storage-perl": "8.2.5"}), (seven_0, {"libpve-storage-perl": "8.2.6"})),
             ("in kernels", FIXED_IN_KERNELS,
              [], ["6.8.12-20", "6.14.11-6", "6.17.13-2"],
              ("6.17.13-1-pve", {}), ("6.17.13-2-pve", {})),
@@ -284,6 +304,23 @@ class FixedHeadingTests(unittest.TestCase):
 
         self.assertEqual((advisory["fixed"], advisory["kernels"]), ([], []))
         self.assertTrue(advisory_is_open(advisory, host()))
+
+    def test_a_dated_edit_note_is_not_read_as_a_fix(self):
+        """Proxmox ends some posts with one; read as a package no host has, it would close an advisory without a fix."""
+        advisory, = parse_proxmox_advisories(post(
+            "<b>Subject</b>: PSA-2026-00200-1: Something<br />\n<b>Fixed</b>:<br />\n"
+            "A second advisory will be published with the fixed kernel versions once they are available.<br />\n"
+            "<br />\nEdit 2026-12-14: expand reporter credit"))
+
+        self.assertEqual((advisory["fixed"], advisory["kernels"]), ([], []))
+        self.assertTrue(advisory_is_open(advisory, host()))
+
+    def test_a_kernel_fix_is_read_also_by_the_old_package_name(self):
+        advisory, = parse_proxmox_advisories(post(FIXED_IN_KERNELS_BY_THEIR_OLD_NAME))
+
+        self.assertEqual(advisory["kernels"], ["6.8.8-4", "6.5.13-6", "5.15.158-2"])
+        self.assertTrue(advisory_is_open(advisory, {"kernel": "5.15.158-1-pve", "installed": {}}))
+        self.assertFalse(advisory_is_open(advisory, {"kernel": "5.15.158-2-pve", "installed": {}}))
 
     def test_versions_outside_the_list_of_fixes_are_not_read(self):
         fix = "<b>Fixed</b>:<br />\n- qemu-server &gt;= 9.2.3<br />\n"

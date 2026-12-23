@@ -58,6 +58,13 @@ FIXED_LIST = re.compile(
     r"^\s*Fixed(?: in)?:(.*?)(?=References:|Details:|^\s*Not (?:[Ff]ixed|affected):|\Z)",
     re.M | re.S)
 
+# "pve-manager >= 9.2.4", "pve-manager 9.2.4" or "pve-manager version 9.2.4". A package the host lacks counts as closed,
+# so a stray word read as one can hide an advisory: not "version", nor the end of a capitalised word (Edit 2026-12-14).
+FIXED_PACKAGE = re.compile(r"(?<!\w)([a-z0-9][a-z0-9.+-]*)(?:\s+version)?(?:\s*>=\s*|\s+)(\d[\w.:+~-]*)")
+
+# Named pve-kernel until Proxmox VE 8
+FIXED_KERNEL = re.compile(r"(?:proxmox|pve)-kernel-(\d[\w.]*-\d+)-pve")
+
 # The phone's Android channel: a report to know about, so sound but no pop-up. "default", not
 # "low": the watch only gets notifications that make a sound. The companion app creates the
 # channel with this importance on first use, and nothing sent later can change it.
@@ -151,8 +158,8 @@ def parse_proxmox_advisories(page: str) -> list:
             "cves": sorted(set(re.findall(r"CVE-\d{4}-\d+", text))),
             "no_login": any(word in text.lower() for word in NO_LOGIN_WORDS),
             "gives_ticket": bool(TICKET_FOR_ATTACKER.search(text)),
-            "fixed": re.findall(r"([a-z0-9][a-z0-9.+-]*)(?:\s*>=\s*|\s+)(\d[\w.:+~-]*)", fixed_part),
-            "kernels": re.findall(r"proxmox-kernel-(\d[\w.]*-\d+)-pve", fixed_part),
+            "fixed": FIXED_PACKAGE.findall(fixed_part),
+            "kernels": FIXED_KERNEL.findall(fixed_part),
         })
 
     return advisories
