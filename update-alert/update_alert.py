@@ -52,6 +52,12 @@ TICKET_FOR_ATTACKER = re.compile(
     r"(?:login|authentication|session)\s+tickets?\b",
     re.I | re.S)
 
+# What stands under "Fixed in:", or "Fixed:" as Proxmox wrote it until May 2026. Only at the start of a line, as the
+# details can have the word too, and up to the next part, whose versions aren't fixes.
+FIXED_LIST = re.compile(
+    r"^\s*Fixed(?: in)?:(.*?)(?=References:|Details:|^\s*Not (?:[Ff]ixed|affected):|\Z)",
+    re.M | re.S)
+
 # The phone's Android channel: a report to know about, so sound but no pop-up. "default", not
 # "low": the watch only gets notifications that make a sound. The companion app creates the
 # channel with this importance on first use, and nothing sent later can change it.
@@ -137,8 +143,7 @@ def parse_proxmox_advisories(page: str) -> list:
         if not subject:
             continue
 
-        fixed_part = text.split("Fixed in:", 1)[-1] if "Fixed in:" in text else ""
-        fixed_part = re.sub(r"\([^)]*\)", "", re.split(r"References:|Details:", fixed_part)[0])
+        fixed_part = re.sub(r"\([^)]*\)", "", "\n".join(FIXED_LIST.findall(text)))
 
         advisories.append({
             "id": subject.group(1),

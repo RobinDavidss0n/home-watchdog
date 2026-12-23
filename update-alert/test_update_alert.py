@@ -69,6 +69,82 @@ Missing handling of some error conditions during PAM authentication might allow 
 <b>Fixed in</b>:<br />
 - libpve-access-control &gt;= 9.2.6"""
 
+# Proxmox's own posts with their fix under "Fixed:", in each way it was written before "Fixed in:". Links, paragraphs
+# that name no version and the lines that thank the finders are left out.
+FIXED_ON_THE_HEADING_LINE = """<b>Subject</b>: PSA-2026-00002-1: Authenticated Remote Code Execution via shell injection<br />
+<b>Advisory date</b>: 2026-01-13<br />
+<br />
+<b>Packages</b>: pve-manager<br />
+<br />
+<b>Fixed</b>: pve-manager &gt;= 8.4.16 (Proxmox VE 8), pve-manager &gt;= 9.1.4 (Proxmox VE 9)<br />
+<br />
+<b>References</b>: Advisories PSA-2026-00001-1, PSA-2026-00003-1, and PSA-2026-00004-1 all address similar issues in other Proxmox projects."""
+
+FIXED_WITHOUT_A_SIGN = """<b>Subject</b>: PSA-2026-00006-1: User Enumeration Vulnerability in Proxmox VE API Token Authentication<br />
+<b>Packages</b>: pve-manager<br />
+<br />
+<b>Fixed</b>:<br />
+- pve-manager 9.1.5 (PVE 9.x)<br />
+- pve-manager 8.4.17 (PVE 8.x)"""
+
+FIXED_IN_KERNELS = """<b>Subject</b>: PSA-2026-00010-1: &quot;Crackarmor&quot; apparmor vulnerabilities<br />
+<b>Fixed</b>:<br />
+- proxmox-kernel-6.8.12-20-pve(-signed) (Bookworm based releases)<br />
+- proxmox-kernel-6.14.11-6-bpo12-pve(-signed) (Bookworm based releases)<br />
+- proxmox-kernel-6.14.11-6-pve(-signed) (Trixie based releases)<br />
+- proxmox-kernel-6.17.13-2-pve(-signed) (Trixie based releases)<br />
+<br />
+<b>References</b>:<br />
+- https://cdn2.qualys.com/advisory/2026/03/10/crack-armor.txt (Qualys advisory)"""
+
+FIXED_WITH_SEVERAL_ON_A_LINE = """<b>Subject</b>: PSA-2026-00014-1: Multiple VNC related issues<br />
+<b>Packages</b>: qemu-server, pve-manager, pve-container<br />
+<br />
+- the VNC connection must be established with TLS enabled<br />
+<br />
+<b>Fixed</b>:<br />
+- pve-manager &gt;= 9.1.9, qemu-server &gt;= 9.1.7, pve-container &gt;= 6.1.3 (PVE 9.x)<br />
+- pve-manager &gt;= 8.4.19, qemu-server &gt;= 8.4.7, pve-container &gt;= 5.3.4 (PVE 8.x)"""
+
+FIXED_WITH_A_COMMA_AFTER = """<b>Subject</b>: PSA-2026-00015-1: Missing HA permission checks when auto-adding guest on create/restore<br />
+<b>Fixed</b>:<br />
+- qemu-server &gt;= 9.1.8, (PVE 9.x)<br />
+- pve-container &gt;= 6.1.4 (PVE 9.x)"""
+
+FIXED_IN_KERNELS_AND_PACKAGES = """<b>Subject</b>: PSA-2026-00018-1: &quot;copy.fail&quot; local privilege escalation via AF_ALG socket<br />
+<b>Mitigations</b>:<br />
+<br />
+Fixed kernel packages are available for the affected kernel series, see below for details.<br />
+<br />
+<b>Not affected</b>:<br />
+- proxmox-kernel-7.0.0-*-pve (PVE 9.x, PBS 4.x, PDM 1.x, PMG 9.x)<br />
+<br />
+<b>Fixed</b>:<br />
+- proxmox-kernel-6.17.13-6-pve or later (PVE 9.x, PBS 4.x, PDM 1.x, PMG 9.x)<br />
+- proxmox-kernel-6.14.11-7-pve or later (PVE 9.x, PBS 4.x, PDM 1.x, PMG 9.x)<br />
+- proxmox-kernel-6.14.11-7-bpo12-pve or later (PVE 8.x, PBS 3.x, PMG 8.x)<br />
+- proxmox-kernel-6.8.12-22-pve or later (PVE 8.x, PBS 3.x, PMG 8.x)<br />
+- pve-container &gt;= 6.1.5 (PVE 9.x)<br />
+- pve-container &gt;= 5.3.5 (PVE 8.x)<br />
+<br />
+<b>References</b>:<br />
+- CVE-2026-31431"""
+
+FIX_NOT_OUT_YET = """<b>Subject</b>: PSA-2026-00019-1: &quot;DirtyFrag&quot; Local Privilege Escalation<br />
+<b>Fixed</b>:<br />
+<br />
+A second advisory will be published with the fixed kernel versions once they are available.<br />
+<br />
+<b>References</b>:<br />
+- CVE-2026-43284"""
+
+LOGIN_PACKAGE_UNDER_FIXED = """<b>Subject</b>: PSA-2024-00004-1: LDAP: missing schema validation for synced attributes<br />
+<b>Package(s)</b>: libpve-access-control<br />
+<br />
+<b>Fixed</b>:<br />
+- libpve-access-control &gt;= 8.1.1 (Proxmox Virtual Environment 8.x)<br />
+- libpve-access-control &gt;= 7.4.3 (Proxmox Virtual Environment 7.x)"""
+
 KEV_LIST = json.dumps({"vulnerabilities": [{"cveID": "CVE-2026-2222"}]})
 TODAY = date(2026, 11, 2)
 
@@ -162,6 +238,77 @@ class OpenTests(unittest.TestCase):
 
     def test_package_not_installed_is_closed(self):
         self.assertFalse(advisory_is_open({**self.shell, "fixed": [("proxmox-backup-server", "9.0")]}, self.host))
+
+
+class FixedHeadingTests(unittest.TestCase):
+    """Where an advisory's fix is read from: the list under "Fixed:" or "Fixed in:", and nothing else."""
+
+    def test_a_fix_under_fixed_is_read_and_closes_the_advisory_once_installed(self):
+        six_17, seven_0 = "6.17.13-6-pve", "7.0.14-36-pve"
+
+        for name, text, fixed, kernels, old, current in (
+            ("on the heading's line", FIXED_ON_THE_HEADING_LINE,
+             [("pve-manager", "8.4.16"), ("pve-manager", "9.1.4")], [],
+             (seven_0, {"pve-manager": "9.1.3"}), (seven_0, {"pve-manager": "9.1.4"})),
+            ("without >=", FIXED_WITHOUT_A_SIGN,
+             [("pve-manager", "9.1.5"), ("pve-manager", "8.4.17")], [],
+             (seven_0, {"pve-manager": "9.1.4"}), (seven_0, {"pve-manager": "9.1.5"})),
+            ("in kernels", FIXED_IN_KERNELS,
+             [], ["6.8.12-20", "6.14.11-6", "6.17.13-2"],
+             ("6.17.13-1-pve", {}), ("6.17.13-2-pve", {})),
+            ("several on a line", FIXED_WITH_SEVERAL_ON_A_LINE,
+             [("pve-manager", "9.1.9"), ("qemu-server", "9.1.7"), ("pve-container", "6.1.3"),
+              ("pve-manager", "8.4.19"), ("qemu-server", "8.4.7"), ("pve-container", "5.3.4")], [],
+             (seven_0, {"pve-manager": "9.1.9", "qemu-server": "9.1.7", "pve-container": "6.1.2"}),
+             (seven_0, {"pve-manager": "9.1.9", "qemu-server": "9.1.7", "pve-container": "6.1.3"})),
+            ("a comma after the version", FIXED_WITH_A_COMMA_AFTER,
+             [("qemu-server", "9.1.8"), ("pve-container", "6.1.4")], [],
+             (seven_0, {"qemu-server": "9.1.7"}), (seven_0, {"qemu-server": "9.1.8"})),
+            ("in kernels and packages, the package old", FIXED_IN_KERNELS_AND_PACKAGES,
+             [("pve-container", "6.1.5"), ("pve-container", "5.3.5")], ["6.17.13-6", "6.14.11-7", "6.8.12-22"],
+             (six_17, {"pve-container": "6.1.4"}), (six_17, {"pve-container": "6.1.5"})),
+            ("in kernels and packages, the kernel old", FIXED_IN_KERNELS_AND_PACKAGES,
+             [("pve-container", "6.1.5"), ("pve-container", "5.3.5")], ["6.17.13-6", "6.14.11-7", "6.8.12-22"],
+             ("6.17.13-5-pve", {"pve-container": "6.1.5"}), (seven_0, {"pve-container": "6.1.5"})),
+        ):
+            with self.subTest(name):
+                advisory, = parse_proxmox_advisories(post(text))
+
+                self.assertEqual(advisory["fixed"], fixed)
+                self.assertEqual(advisory["kernels"], kernels)
+                self.assertTrue(advisory_is_open(advisory, {"kernel": old[0], "installed": old[1]}))
+                self.assertFalse(advisory_is_open(advisory, {"kernel": current[0], "installed": current[1]}))
+
+    def test_an_advisory_that_names_no_fixed_version_yet_counts_as_open(self):
+        advisory, = parse_proxmox_advisories(post(FIX_NOT_OUT_YET))
+
+        self.assertEqual((advisory["fixed"], advisory["kernels"]), ([], []))
+        self.assertTrue(advisory_is_open(advisory, host()))
+
+    def test_versions_outside_the_list_of_fixes_are_not_read(self):
+        fix = "<b>Fixed</b>:<br />\n- qemu-server &gt;= 9.2.3<br />\n"
+
+        for name, text in (
+            ("the word inside the details", f"The log says Fixed: pve-manager 9.1.0 here.<br />\n{fix}"),
+            ("a sentence that starts with it", f"Fixed packages are out, pve-manager 9.1.0 is not.<br />\n{fix}"),
+            ("what is not fixed, before", f"<b>Not Fixed</b>:<br />\n- pve-manager 9.1.0<br />\n{fix}"),
+            ("what is not fixed, after", f"{fix}<b>Not Fixed</b>:<br />\n- pve-manager 9.1.0"),
+            ("what is not affected, after", f"{fix}<b>Not affected</b>:<br />\n- proxmox-kernel-7.0.0-1-pve"),
+            ("details after", f"{fix}<b>Details</b>:<br />\npve-manager 9.1.0 broke it."),
+            ("references after", f"{fix}<b>References</b>:<br />\n- pve-manager 9.1.0"),
+        ):
+            with self.subTest(name):
+                advisory, = parse_proxmox_advisories(post(f"<b>Subject</b>: PSA-2026-00200-1: Something<br />\n{text}"))
+
+                self.assertEqual(advisory["fixed"], [("qemu-server", "9.2.3")])
+                self.assertEqual(advisory["kernels"], [])
+
+    def test_a_second_list_of_fixes_after_the_details_is_read_too(self):
+        advisory, = parse_proxmox_advisories(post(
+            "<b>Subject</b>: PSA-2026-00200-1: Something<br />\n<b>Fixed</b>: qemu-server &gt;= 9.2.3<br />\n"
+            "<b>Details</b>: pam 2 retries.<br />\n<b>Fixed in</b>:<br />\n- pve-manager &gt;= 9.2.25"))
+
+        self.assertEqual(advisory["fixed"], [("qemu-server", "9.2.3"), ("pve-manager", "9.2.25")])
 
 
 class FilterTests(unittest.TestCase):
@@ -278,6 +425,12 @@ class LoginHoleTests(unittest.TestCase):
         self.assertEqual(self.problems(text, {"libpve-access-control": "9.2.2"}),
                          {"PSA-2026-00200-1": "Something: a hole in the login, no CVE number (PSA-2026-00200-1)"})
         self.assertEqual(self.problems(text, {"libpve-access-control": "9.2.4"}), {})
+
+    def test_a_hole_in_the_login_package_is_told_also_with_its_fix_under_fixed(self):
+        self.assertEqual(self.problems(LOGIN_PACKAGE_UNDER_FIXED, {"libpve-access-control": "8.1.0"}),
+                         {"PSA-2024-00004-1": "LDAP: missing schema validation for synced attributes: "
+                                              "a hole in the login, no CVE number (PSA-2024-00004-1)"})
+        self.assertEqual(self.problems(LOGIN_PACKAGE_UNDER_FIXED, {"libpve-access-control": "8.1.1"}), {})
 
     def test_a_login_package_hole_is_told_while_any_package_it_is_fixed_in_is_old(self):
         text = self.advisory("Newlines were stored as they came.",
